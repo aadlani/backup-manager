@@ -128,7 +128,8 @@ Set `BACKUP_MODE="latest"` and leave `GPG_RECIPIENT` empty. Restore from
 unencrypted snapshot with no archive rotation. A new copy is prepared
 separately, reusing unchanged files with hard links when possible. It
 replaces the previous snapshot only after rsync writes a new copy. Preview
-options such as `--dry-run` leave the current snapshot unchanged. The
+options such as `--dry-run` and `--list-only` are rejected in this mode
+without changing the current snapshot. The
 `current` link still works if the backup disk is mounted at a different
 path. Older snapshots and archives created by the default rotation mode
 are left alone.

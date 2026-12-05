@@ -67,6 +67,17 @@ find_ere() {
 
 # Keep just one completed snapshot in a separate, opt-in directory.
 backup_latest() (
+    # rsync variants handle preview/list options differently. Reject them
+    # before staging; this mode only publishes completed copies.
+    # shellcheck disable=SC2086
+    for option in $RSYNC_EXTRA_OPTS; do
+        case "$option" in
+            --dry-run|--list-only) die "$option is not supported in latest mode" ;;
+            --*) ;;
+            -*n*) die "$option is not supported in latest mode (dry-run flag)" ;;
+        esac
+    done
+
     mkdir -p "$BACKUP_HOME/latest-only"
     root="$(cd "$BACKUP_HOME/latest-only" && pwd -P)"
     current="$root/current"

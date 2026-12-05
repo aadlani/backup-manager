@@ -313,14 +313,14 @@ run_test "preview and listing flags leave the prior copy in place"
 previous="$(readlink "$latest_root/current")"
 preview_ok=1
 for options in --dry-run -n -vn --list-only; do
-    if ! HOME="$E2E_HOME" RSYNC_EXTRA_OPTS="$options" sh "$PROJECT_DIR/backup.sh" >/dev/null 2>&1 \
+    if HOME="$E2E_HOME" RSYNC_EXTRA_OPTS="$options" sh "$PROJECT_DIR/backup.sh" >/dev/null 2>&1 \
         || [ "$(readlink "$latest_root/current")" != "$previous" ] \
         || [ "$(cat "$latest_file")" != "updated data, different size" ]; then
         preview_ok=0
         break
     fi
 done
-if [ "$preview_ok" = 1 ]; then pass; else fail "an rsync preview changed the backup"; fi
+if [ "$preview_ok" = 1 ]; then pass; else fail "an rsync preview was accepted or changed the backup"; fi
 
 run_test "latest snapshot remains readable after moving the backup tree"
 mv "$latest_root" "$latest_root.moved"
