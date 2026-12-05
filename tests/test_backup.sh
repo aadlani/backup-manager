@@ -309,6 +309,40 @@ else
     fail "latest-only replacement or legacy archive check failed"
 fi
 
+run_test "preview and listing flags leave the prior copy in place"
+previous="$(readlink "$latest_root/current")"
+preview_ok=1
+for options in --dry-run -n -vn --list-only; do
+    if ! HOME="$E2E_HOME" RSYNC_EXTRA_OPTS="$options" sh "$PROJECT_DIR/backup.sh" >/dev/null 2>&1 \
+        || [ "$(readlink "$latest_root/current")" != "$previous" ] \
+        || [ "$(cat "$latest_file")" != "updated data, different size" ]; then
+        preview_ok=0
+        break
+    fi
+done
+if [ "$preview_ok" = 1 ]; then pass; else fail "an rsync preview changed the backup"; fi
+
+run_test "latest snapshot remains readable after moving the backup tree"
+mv "$latest_root" "$latest_root.moved"
+if [ "$(cat "$latest_root.moved/current/$base/file1.txt")" = "updated data, different size" ]; then
+    pass
+else
+    fail "restoring via current depends on the original location"
+fi
+mv "$latest_root.moved" "$latest_root"
+
+run_test "a genuinely empty source is a successful backup"
+mkdir "$E2E_DIR/empty"
+printf '\nBACKUP_SOURCE_DIR="%s/"\n' "$E2E_DIR/empty" >> "$E2E_HOME/.backup.conf"
+if HOME="$E2E_HOME" sh "$PROJECT_DIR/backup.sh" >/dev/null 2>&1 \
+    && [ -d "$latest_root/current" ] \
+    && [ "$(readlink "$latest_root/current")" != "$previous" ] \
+    && [ -z "$(ls -A "$latest_root/current/")" ]; then
+    pass
+else
+    fail "empty source was not published as a new snapshot"
+fi
+
 run_test "latest mode rejects a configured GPG recipient"
 printf 'GPG_RECIPIENT="not-used@example.invalid"\n' >> "$E2E_HOME/.backup.conf"
 if HOME="$E2E_HOME" sh "$PROJECT_DIR/backup.sh" >/dev/null 2>&1; then

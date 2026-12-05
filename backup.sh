@@ -85,14 +85,21 @@ backup_latest() (
         set -- "--link-dest=$current"
     fi
 
-    # A failed copy must not replace the previous completed snapshot.
+    # Leave the destination absent: previews may return success without
+    # writing any data. A real copy creates it even for an empty source.
     # shellcheck disable=SC2086
-    if ! rsync -aH "$@" $RSYNC_EXTRA_OPTS -- "$BACKUP_SOURCE_DIR" "$snapshot"; then
+    if ! rsync -aH "$@" $RSYNC_EXTRA_OPTS -- "$BACKUP_SOURCE_DIR" "$snapshot/data"; then
         rm -rf "$snapshot"
         die "rsync failed; the previous backup was not changed"
     fi
 
-    ln -s "$snapshot" "$lock/next"
+    if [ ! -d "$snapshot/data" ] || [ -L "$snapshot/data" ]; then
+        rm -rf "$snapshot"
+        printf 'No snapshot written; previous backup unchanged.\n'
+        exit 0
+    fi
+
+    ln -s "${snapshot##*/}/data" "$lock/next"
     # Atomically replace the symlink without treating it as a directory:
     # GNU mv uses -T; macOS/BSD mv uses -h.
     if ! mv -fT "$lock/next" "$current" 2>/dev/null; then
