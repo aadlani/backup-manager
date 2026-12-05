@@ -65,6 +65,67 @@ find_ere() {
     fi
 }
 
+# Keep just one completed snapshot in a separate, opt-in directory.
+backup_latest() (
+    # rsync variants handle preview/list options differently. Reject them
+    # before staging; this mode only publishes completed copies.
+    # shellcheck disable=SC2086
+    for option in $RSYNC_EXTRA_OPTS; do
+        case "$option" in
+            --dry-run|--list-only) die "$option is not supported in latest mode" ;;
+            --*) ;;
+            -*n*) die "$option is not supported in latest mode (dry-run flag)" ;;
+        esac
+    done
+
+    mkdir -p "$BACKUP_HOME/latest-only"
+    root="$(cd "$BACKUP_HOME/latest-only" && pwd -P)"
+    current="$root/current"
+    lock="$root/.lock"
+    mkdir "$lock" || die "another latest-only backup is running (or left $lock behind)"
+    trap 'rm -f "$lock/next"; rmdir "$lock"' 0
+    trap 'exit 1' HUP INT TERM
+
+    if [ -e "$current" ] && [ ! -L "$current" ]; then
+        die "$current exists and is not a symbolic link"
+    fi
+
+    snapshot="$(mktemp -d "$root/snapshot.XXXXXXXX")"
+    set --
+    if [ -d "$current" ]; then
+        set -- "--link-dest=$current"
+    fi
+
+    # Leave the destination absent: previews may return success without
+    # writing any data. A real copy creates it even for an empty source.
+    # shellcheck disable=SC2086
+    if ! rsync -aH "$@" $RSYNC_EXTRA_OPTS -- "$BACKUP_SOURCE_DIR" "$snapshot/data"; then
+        rm -rf "$snapshot"
+        die "rsync failed; the previous backup was not changed"
+    fi
+
+    if [ ! -d "$snapshot/data" ] || [ -L "$snapshot/data" ]; then
+        rm -rf "$snapshot"
+        printf 'No snapshot written; previous backup unchanged.\n'
+        exit 0
+    fi
+
+    ln -s "${snapshot##*/}/data" "$lock/next"
+    # Atomically replace the symlink without treating it as a directory:
+    # GNU mv uses -T; macOS/BSD mv uses -h.
+    if ! mv -fT "$lock/next" "$current" 2>/dev/null; then
+        mv -fh "$lock/next" "$current"
+    fi
+
+    # Only prune snapshots from this mode, after the new copy is published.
+    for old in "$root"/snapshot.????????; do
+        if [ -d "$old" ] && [ ! -L "$old" ] && [ "$old" != "$snapshot" ]; then
+            rm -rf "$old"
+        fi
+    done
+    printf 'Latest backup: %s\n' "$current"
+)
+
 # --------------------------------------------------------------------------- #
 # Stop here when sourced for testing: `__SOURCED__=1 . ./backup.sh`
 # --------------------------------------------------------------------------- #
@@ -91,6 +152,19 @@ BACKUP_SOURCE_DIR="${BACKUP_SOURCE_DIR:-$HOME/Documents}"
 BACKUP_HOME="${BACKUP_HOME:-$HOME/backups}"
 GPG_RECIPIENT="${GPG_RECIPIENT:-}"
 RSYNC_EXTRA_OPTS="${RSYNC_EXTRA_OPTS:-}"
+BACKUP_MODE="${BACKUP_MODE:-rotation}"
+
+case "$BACKUP_MODE" in
+    rotation) ;;
+    latest)
+        [ -z "$GPG_RECIPIENT" ] || die "latest mode does not support GPG encryption"
+        command -v rsync >/dev/null 2>&1 || die "rsync is not installed"
+        backup_latest
+        exit $?
+        ;;
+    *) die "unknown BACKUP_MODE '$BACKUP_MODE' (expected rotation or latest)" ;;
+esac
+
 
 # --------------------------------------------------------------------------- #
 # Dependency check

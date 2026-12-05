@@ -115,10 +115,24 @@ Variables you can set:
 |----------|---------|---------|
 | `BACKUP_SOURCE_DIR` | `$HOME/Documents` | Directory to back up |
 | `BACKUP_HOME` | `$HOME/backups` | Where snapshots and archives live |
+| `BACKUP_MODE` | `rotation` | Use `latest` to keep only the latest successful snapshot |
 | `GPG_RECIPIENT` | *(empty — no encryption)* | GPG key email/ID for encrypting archives |
 | `RSYNC_EXTRA_OPTS` | *(empty)* | Extra flags for rsync (e.g. `--exclude`) |
 
 ---
+
+### Keep only the latest backup
+
+Set `BACKUP_MODE="latest"` and leave `GPG_RECIPIENT` empty. Restore from
+`$BACKUP_HOME/latest-only/current/`. This mode keeps one completed,
+unencrypted snapshot with no archive rotation. A new copy is prepared
+separately, reusing unchanged files with hard links when possible. It
+replaces the previous snapshot only after rsync writes a new copy. Preview
+options such as `--dry-run` and `--list-only` are rejected in this mode
+without changing the current snapshot. The
+`current` link still works if the backup disk is mounted at a different
+path. Older snapshots and archives created by the default rotation mode
+are left alone.
 
 ## Unix tricks explained
 

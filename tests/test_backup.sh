@@ -264,6 +264,94 @@ else
 fi
 
 # --------------------------------------------------------------------------- #
+# End-to-end: opt-in latest-only mode
+# --------------------------------------------------------------------------- #
+
+echo ""
+echo "--- Latest-only backups ---"
+
+printf 'BACKUP_MODE="latest"\n' >> "$E2E_HOME/.backup.conf"
+latest_root="$E2E_BACKUP/latest-only"
+latest_file="$latest_root/current/$base/file1.txt"
+# Old rotation-mode backups must not be pruned.
+legacy="$E2E_BACKUP/archives/monthly/200001.tar.gz"
+printf 'legacy archive\n' > "$legacy"
+
+run_test "latest mode publishes a restorable copy"
+if HOME="$E2E_HOME" sh "$PROJECT_DIR/backup.sh" >/dev/null 2>&1 \
+    && [ "$(cat "$latest_file")" = "file one" ]; then
+    pass
+else
+    fail "latest backup is missing or incomplete"
+fi
+
+run_test "failed copy preserves the last completed backup"
+mv "$E2E_SOURCE" "$E2E_SOURCE.saved"
+if HOME="$E2E_HOME" sh "$PROJECT_DIR/backup.sh" >/dev/null 2>&1; then
+    fail "backup unexpectedly succeeded with a missing source"
+elif [ "$(cat "$latest_file")" = "file one" ]; then
+    pass
+else
+    fail "the previous snapshot was changed"
+fi
+mv "$E2E_SOURCE.saved" "$E2E_SOURCE"
+
+run_test "the next run replaces the previous copy and leaves archives alone"
+printf 'updated data, different size\n' > "$E2E_SOURCE/file1.txt"
+rm "$E2E_SOURCE/subdir/file2.txt"
+if HOME="$E2E_HOME" sh "$PROJECT_DIR/backup.sh" >/dev/null 2>&1 \
+    && [ "$(cat "$latest_file")" = "updated data, different size" ] \
+    && [ ! -e "$latest_root/current/$base/subdir/file2.txt" ] \
+    && [ "$(find "$latest_root" -mindepth 1 -maxdepth 1 -type d -name 'snapshot.*' | wc -l | tr -d ' ')" = 1 ] \
+    && [ "$(cat "$legacy")" = "legacy archive" ]; then
+    pass
+else
+    fail "latest-only replacement or legacy archive check failed"
+fi
+
+run_test "preview and listing flags leave the prior copy in place"
+previous="$(readlink "$latest_root/current")"
+preview_ok=1
+for options in --dry-run -n -vn --list-only; do
+    if HOME="$E2E_HOME" RSYNC_EXTRA_OPTS="$options" sh "$PROJECT_DIR/backup.sh" >/dev/null 2>&1 \
+        || [ "$(readlink "$latest_root/current")" != "$previous" ] \
+        || [ "$(cat "$latest_file")" != "updated data, different size" ]; then
+        preview_ok=0
+        break
+    fi
+done
+if [ "$preview_ok" = 1 ]; then pass; else fail "an rsync preview was accepted or changed the backup"; fi
+
+run_test "latest snapshot remains readable after moving the backup tree"
+mv "$latest_root" "$latest_root.moved"
+if [ "$(cat "$latest_root.moved/current/$base/file1.txt")" = "updated data, different size" ]; then
+    pass
+else
+    fail "restoring via current depends on the original location"
+fi
+mv "$latest_root.moved" "$latest_root"
+
+run_test "a genuinely empty source is a successful backup"
+mkdir "$E2E_DIR/empty"
+printf '\nBACKUP_SOURCE_DIR="%s/"\n' "$E2E_DIR/empty" >> "$E2E_HOME/.backup.conf"
+if HOME="$E2E_HOME" sh "$PROJECT_DIR/backup.sh" >/dev/null 2>&1 \
+    && [ -d "$latest_root/current" ] \
+    && [ "$(readlink "$latest_root/current")" != "$previous" ] \
+    && [ -z "$(ls -A "$latest_root/current/")" ]; then
+    pass
+else
+    fail "empty source was not published as a new snapshot"
+fi
+
+run_test "latest mode rejects a configured GPG recipient"
+printf 'GPG_RECIPIENT="not-used@example.invalid"\n' >> "$E2E_HOME/.backup.conf"
+if HOME="$E2E_HOME" sh "$PROJECT_DIR/backup.sh" >/dev/null 2>&1; then
+    fail "unencrypted latest backup unexpectedly allowed with GPG configured"
+else
+    pass
+fi
+
+# --------------------------------------------------------------------------- #
 # Summary
 # --------------------------------------------------------------------------- #
 
