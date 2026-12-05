@@ -264,6 +264,60 @@ else
 fi
 
 # --------------------------------------------------------------------------- #
+# End-to-end: opt-in latest-only mode
+# --------------------------------------------------------------------------- #
+
+echo ""
+echo "--- Latest-only backups ---"
+
+printf 'BACKUP_MODE="latest"\n' >> "$E2E_HOME/.backup.conf"
+latest_root="$E2E_BACKUP/latest-only"
+latest_file="$latest_root/current/$base/file1.txt"
+# Old rotation-mode backups must not be pruned.
+legacy="$E2E_BACKUP/archives/monthly/200001.tar.gz"
+printf 'legacy archive\n' > "$legacy"
+
+run_test "latest mode publishes a restorable copy"
+if HOME="$E2E_HOME" sh "$PROJECT_DIR/backup.sh" >/dev/null 2>&1 \
+    && [ "$(cat "$latest_file")" = "file one" ]; then
+    pass
+else
+    fail "latest backup is missing or incomplete"
+fi
+
+run_test "failed copy preserves the last completed backup"
+mv "$E2E_SOURCE" "$E2E_SOURCE.saved"
+if HOME="$E2E_HOME" sh "$PROJECT_DIR/backup.sh" >/dev/null 2>&1; then
+    fail "backup unexpectedly succeeded with a missing source"
+elif [ "$(cat "$latest_file")" = "file one" ]; then
+    pass
+else
+    fail "the previous snapshot was changed"
+fi
+mv "$E2E_SOURCE.saved" "$E2E_SOURCE"
+
+run_test "the next run replaces the previous copy and leaves archives alone"
+printf 'updated data, different size\n' > "$E2E_SOURCE/file1.txt"
+rm "$E2E_SOURCE/subdir/file2.txt"
+if HOME="$E2E_HOME" sh "$PROJECT_DIR/backup.sh" >/dev/null 2>&1 \
+    && [ "$(cat "$latest_file")" = "updated data, different size" ] \
+    && [ ! -e "$latest_root/current/$base/subdir/file2.txt" ] \
+    && [ "$(find "$latest_root" -mindepth 1 -maxdepth 1 -type d -name 'snapshot.*' | wc -l | tr -d ' ')" = 1 ] \
+    && [ "$(cat "$legacy")" = "legacy archive" ]; then
+    pass
+else
+    fail "latest-only replacement or legacy archive check failed"
+fi
+
+run_test "latest mode rejects a configured GPG recipient"
+printf 'GPG_RECIPIENT="not-used@example.invalid"\n' >> "$E2E_HOME/.backup.conf"
+if HOME="$E2E_HOME" sh "$PROJECT_DIR/backup.sh" >/dev/null 2>&1; then
+    fail "unencrypted latest backup unexpectedly allowed with GPG configured"
+else
+    pass
+fi
+
+# --------------------------------------------------------------------------- #
 # Summary
 # --------------------------------------------------------------------------- #
 

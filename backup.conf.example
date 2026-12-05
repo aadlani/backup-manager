@@ -12,6 +12,9 @@ BACKUP_SOURCE_DIR="$HOME/Documents"
 # Where backups are stored (snapshots, archives, logs).
 BACKUP_HOME="$HOME/backups"
 
+# rotation (default) or latest (one completed snapshot, no GPG).
+BACKUP_MODE="rotation"
+
 # GPG recipient for encrypting archives.
 # Use an email address or key ID.  Leave empty to skip encryption.
 GPG_RECIPIENT=""
